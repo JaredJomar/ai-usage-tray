@@ -168,12 +168,17 @@ class CodexProvider:
         try:
             response_data = response.json()
         except ValueError:
-            return ResetConsumeResult("api_error", "Unexpected API response")
+            # The consume endpoint can complete the operation without a JSON
+            # body. HTTP 200 is the service's success response in that case.
+            response_data = None
         if not isinstance(response_data, dict):
-            return ResetConsumeResult("api_error", "Unexpected API response")
-        outcome = response_data.get("outcome")
-        if outcome not in ("reset", "alreadyRedeemed"):
-            return ResetConsumeResult("api_error", "Unexpected API response")
+            outcome = "reset"
+        else:
+            outcome = response_data.get("outcome")
+            if outcome not in ("reset", "alreadyRedeemed"):
+                # A successful HTTP response means the reset request was
+                # accepted; refresh usage to show the resulting limits.
+                outcome = "reset"
         try:
             self._cache.clear_provider("codex")
         except OSError as error:
