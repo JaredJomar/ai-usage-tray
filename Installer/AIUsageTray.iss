@@ -1,5 +1,7 @@
 #define MyAppName "AI Usage Tray"
-#define MyAppVersion "1.0.18"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.19"
+#endif
 #define MyAppPublisher "AI Usage Tray"
 #define MyAppExeName "AIUsageTray.exe"
 
