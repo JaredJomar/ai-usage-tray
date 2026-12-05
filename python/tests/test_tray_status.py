@@ -64,6 +64,19 @@ def test_tooltip_stale_status_shows_age_and_keeps_rows():
     assert len(tooltip) <= TrayManager.TOOLTIP_MAX_LENGTH
 
 
+def test_tooltip_displays_missing_quota_window_as_unavailable():
+    usage = _usage()
+    usage["five_hour"] = None
+    usage["five_hour_reset"] = ""
+    manager = _manager(usage, FetchResult(STATUS_FRESH, usage, time.time()))
+
+    tooltip = manager._build_tooltip()
+
+    assert "Updated now" in tooltip
+    assert "5h Not available" in tooltip
+    assert "7d [" in tooltip
+
+
 def test_tooltip_auth_required_keeps_rows_and_fits_length_limit():
     manager = _manager(
         _usage(), FetchResult(STATUS_AUTH_REQUIRED, _usage(), time.time() - 300, "Session expired"),

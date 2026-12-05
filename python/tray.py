@@ -283,21 +283,25 @@ class TrayManager:
                 hint = "Right-click > Refresh Now"
             return "Codex Usage\n{}\nNo data\n{}".format(self._status_line(), hint)
 
-        h5 = int(self._codex_data["five_hour"])
-        h7 = int(self._codex_data["seven_day"])
+        raw_h5 = self._codex_data.get("five_hour")
+        raw_h7 = self._codex_data.get("seven_day")
+        h5 = int(raw_h5) if isinstance(raw_h5, (int, float)) else None
+        h7 = int(raw_h7) if isinstance(raw_h7, (int, float)) else None
         r5 = self._format_countdown(self._codex_data["five_hour_reset"])
         r7 = self._format_countdown(self._codex_data["seven_day_reset"])
         header = "CODEX USAGE"
-        color_5h = self._usage_meter_profile(h5, "five_hour")[1]
-        color_7d = self._usage_meter_profile(h7, "seven_day")[1]
+        color_5h = self._usage_meter_profile(h5, "five_hour")[1] if h5 is not None else "unavailable"
+        color_7d = self._usage_meter_profile(h7, "seven_day")[1] if h7 is not None else "unavailable"
         colors_line = "COLORS 5h {}/7d {}".format(color_5h, color_7d)
-        row_5h = self._format_usage_row("5h", h5, r5)
-        row_7d = self._format_usage_row("7d", h7, r7)
-        compact_row_5h = "5h [{}] {}% · {}".format(
-            self._get_compact_progress_bar(h5), h5, r5.split()[0],
+        row_5h = self._format_usage_row("5h", h5, r5) if h5 is not None else "5h | Not available"
+        row_7d = self._format_usage_row("7d", h7, r7) if h7 is not None else "7d | Not available"
+        compact_row_5h = (
+            "5h [{}] {}% · {}".format(self._get_compact_progress_bar(h5), h5, r5.split()[0])
+            if h5 is not None else "5h Not available"
         )
-        compact_row_7d = "7d [{}] {}% · {}".format(
-            self._get_compact_progress_bar(h7), h7, r7.split()[0],
+        compact_row_7d = (
+            "7d [{}] {}% · {}".format(self._get_compact_progress_bar(h7), h7, r7.split()[0])
+            if h7 is not None else "7d Not available"
         )
 
         credits = self._codex_data.get("reset_credits")
@@ -488,7 +492,9 @@ class TrayManager:
         if now - self._last_notify_time < cooldown:
             return
 
-        usage = self._codex_data["five_hour"]
+        usage = self._codex_data.get("five_hour")
+        if not isinstance(usage, (int, float)) or not isfinite(usage):
+            return
         if usage >= self._config.notify_critical_threshold:
             current_level = "critical"
         elif usage >= self._config.notify_warn_threshold:

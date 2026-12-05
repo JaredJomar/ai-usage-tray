@@ -43,6 +43,7 @@ class CodexProvider:
     RESET_CREDITS_CONSUME_URL = RESET_CREDITS_URL + "/consume"
     USER_AGENT = "codex_cli_rs"
     USABLE_USAGE_KEYS = ("five_hour", "five_hour_reset", "seven_day", "seven_day_reset")
+    WINDOW_SECONDS = {18_000: "five_hour", 604_800: "seven_day"}
 
     def __init__(self, cache):
         self._cache = cache
@@ -258,16 +259,40 @@ class CodexProvider:
     def _parse_usage(self, data: dict) -> Optional[dict]:
         try:
             rl = data.get("rate_limit", {})
-            primary = rl.get("primary_window", {})
-            secondary = rl.get("secondary_window", {})
-            credits = data.get("rate_limit_reset_credits", {})
+            if not isinstance(rl, dict):
+                return None
+            windows = {"five_hour": None, "seven_day": None}
+            fallback_windows = []
+            for role, fallback_key in (("primary_window", "five_hour"), ("secondary_window", "seven_day")):
+                window = rl.get(role)
+                if not isinstance(window, dict):
+                    continue
+                duration = window.get("limit_window_seconds")
+                key = self.WINDOW_SECONDS.get(duration)
+                if key is not None and windows[key] is None:
+                    windows[key] = window
+                elif duration is None:
+                    fallback_windows.append((fallback_key, window))
+            for fallback_key, window in fallback_windows:
+                if windows[fallback_key] is None:
+                    windows[fallback_key] = window
+            credits = data.get("rate_limit_reset_credits")
+            if not isinstance(credits, dict):
+                credits = {}
             plan = data.get("plan_type", "unknown")
 
+            def value_for(window_name: str, field: str):
+                window = windows[window_name]
+                value = window.get(field) if window is not None else None
+                if field == "used_percent" and value is not None:
+                    return float(value)
+                return value if value is not None else ("" if field == "reset_at" else None)
+
             return {
-                "five_hour": float(primary.get("used_percent", 0)),
-                "five_hour_reset": primary.get("reset_at", ""),
-                "seven_day": float(secondary.get("used_percent", 0)),
-                "seven_day_reset": secondary.get("reset_at", ""),
+                "five_hour": value_for("five_hour", "used_percent"),
+                "five_hour_reset": value_for("five_hour", "reset_at"),
+                "seven_day": value_for("seven_day", "used_percent"),
+                "seven_day_reset": value_for("seven_day", "reset_at"),
                 "reset_credits": credits.get("available_count", 0),
                 "plan_type": plan,
             }
