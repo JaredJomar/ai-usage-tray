@@ -95,7 +95,9 @@ python -m pytest tests -q
 ```
 
 Pushing a `v*` tag or starting the GitHub Actions workflow manually runs the
-Windows build. The workflow tests the source, builds a PyInstaller onedir
+Windows build. Tag builds take the installer version from the tag (for example,
+`v1.2.3` produces installer version `1.2.3`); manual builds use the `VERSION`
+file. The workflow tests the source, builds a PyInstaller onedir
 payload, smoke-tests the frozen executable, verifies its Brotli runtime, and
 compiles the Inno Setup installer. Tag builds attach
 `Installer/AIUsageTray-Windows.exe` to the release.

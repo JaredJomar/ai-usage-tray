@@ -194,7 +194,7 @@ class UsageHistoryChart(QWidget):
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
-        self._series: list[tuple[str, list[float], str]] = []
+        self._series: list[tuple[str, list[Optional[float]], str]] = []
         self._percent = True
         self._currency = False
         self._title = "Daily limit usage"
@@ -205,7 +205,7 @@ class UsageHistoryChart(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def set_data(
-        self, title: str, series: list[tuple[str, list[float], str]],
+        self, title: str, series: list[tuple[str, list[Optional[float]], str]],
         palette: dict[str, str], percent: bool = True,
         x_labels: tuple[str, str] = ("Earlier", "Latest"),
         currency: bool = False,
@@ -228,7 +228,11 @@ class UsageHistoryChart(QWidget):
         painter.setPen(QColor(self._palette["text"]))
         painter.drawText(QRectF(bounds.left(), bounds.top(), bounds.width(), 22),
                          Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self._title)
-        max_value = max((max(values) for _, values, _ in self._series if values), default=0.0)
+        max_value = max(
+            (max(value for value in values if value is not None)
+             for _, values, _ in self._series if any(value is not None for value in values)),
+            default=0.0,
+        )
         scale = 100.0 if self._percent else max(max_value * 1.15, 1.0)
         middle_label = "50%" if self._percent else self._format_axis(scale / 2, self._currency)
         top_label = "100%" if self._percent else self._format_axis(scale, self._currency)
@@ -247,35 +251,55 @@ class UsageHistoryChart(QWidget):
             painter.setPen(QColor(self._palette["muted"]))
             painter.drawText(QRectF(bounds.left(), y - 8, 30, 16),
                              Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, label)
-        if not any(values for _, values, _ in self._series):
+        if not any(value is not None for _, values, _ in self._series for value in values):
             painter.setPen(QColor(self._palette["muted"]))
             painter.drawText(chart, Qt.AlignmentFlag.AlignCenter, "No local data in this period")
             return
         for name, values, color_name in self._series:
-            if not values:
+            if not values or not any(value is not None for value in values):
                 continue
             color = QColor(self._palette[color_name])
+            points = [
+                None if value is None else QPointF(
+                    chart.left() + (index / max(1, len(values) - 1) if len(values) > 1 else 0.5) * chart.width(),
+                    chart.bottom() - max(0.0, min(scale, value)) / scale * chart.height(),
+                )
+                for index, value in enumerate(values)
+            ]
+            segments = []
+            segment = []
+            for point in points:
+                if point is None:
+                    if segment:
+                        segments.append(segment)
+                        segment = []
+                else:
+                    segment.append(point)
+            if segment:
+                segments.append(segment)
             painter.setPen(Qt.PenStyle.NoPen)
-            points = [QPointF(
-                chart.left() + (index / max(1, len(values) - 1) if len(values) > 1 else 0.5) * chart.width(),
-                chart.bottom() - max(0.0, min(scale, value)) / scale * chart.height(),
-            ) for index, value in enumerate(values)]
-            line_path = _smooth_line_path(points)
-            if len(points) > 1:
+            for segment in segments:
+                if len(segment) == 1:
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(color)
+                    painter.drawEllipse(segment[0], 3.0, 3.0)
+                    continue
+                line_path = _smooth_line_path(segment)
                 area_path = QPainterPath(line_path)
-                area_path.lineTo(points[-1].x(), chart.bottom())
-                area_path.lineTo(points[0].x(), chart.bottom())
+                area_path.lineTo(segment[-1].x(), chart.bottom())
+                area_path.lineTo(segment[0].x(), chart.bottom())
                 area_path.closeSubpath()
                 painter.fillPath(area_path, _area_gradient(color, 42))
-            painter.setPen(QPen(color, 2.5, Qt.PenStyle.SolidLine,
-                                Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-            painter.drawPath(line_path)
-            last = points[-1]
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(self._palette["shell"]))
-            painter.drawEllipse(last, 5.0, 5.0)
-            painter.setBrush(color)
-            painter.drawEllipse(last, 3.0, 3.0)
+                painter.setPen(QPen(color, 2.5, Qt.PenStyle.SolidLine,
+                                    Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+                painter.drawPath(line_path)
+            if points[-1] is not None:
+                last = points[-1]
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(self._palette["shell"]))
+                painter.drawEllipse(last, 5.0, 5.0)
+                painter.setBrush(color)
+                painter.drawEllipse(last, 3.0, 3.0)
         painter.setPen(QColor(self._palette["muted"]))
         painter.drawText(QRectF(chart.left(), chart.bottom() + 5, 100, 18),
                          Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self._x_labels[0])
@@ -903,7 +927,7 @@ class DashboardWindow(QWidget):
         self._token_usage_records: tuple[TokenUsageRecord, ...] = ()
         self._rendered_result: Optional[FetchResult] = None
         self._period_days: Optional[int] = 7
-        self._analytics_days = 30
+        self._analytics_days = 90
         self._analytics_metric = "cost"
         self._init_ui()
         self._status_timer = QTimer(self)
@@ -1869,8 +1893,8 @@ class DashboardWindow(QWidget):
             self._analytics_headline.setText("Codex limits")
             self._analytics_chart.set_data(
                 "Usage by limit window",
-                [("5h", [float(row.five_hour) for row in filtered if row.five_hour is not None], "accent"),
-                 ("7d", [float(row.seven_day) for row in filtered if row.seven_day is not None], "weekly_value")],
+                [("5h", [float(row.five_hour) if row.five_hour is not None else None for row in filtered], "accent"),
+                 ("7d", [float(row.seven_day) if row.seven_day is not None else None for row in filtered], "weekly_value")],
                 palette, percent=True,
                 x_labels=(UsageHistoryChart.date_label(filtered[0].timestamp),
                           UsageHistoryChart.date_label(filtered[-1].timestamp))
@@ -1879,10 +1903,12 @@ class DashboardWindow(QWidget):
             self._analytics_total_labels[0].setText("LATEST VALUE")
             self._analytics_total_labels[1].setText("SNAPSHOTS")
             self._analytics_total_labels[2].setText("SESSIONS")
-            self._analytics_total_value.setText(
-                "{:.0f}% / {:.0f}%".format(latest.five_hour, latest.seven_day)
-                if latest and latest.five_hour is not None and latest.seven_day is not None else "—"
-            )
+            if latest:
+                five_hour = "{:.0f}%".format(latest.five_hour) if latest.five_hour is not None else "Not available"
+                seven_day = "{:.0f}%".format(latest.seven_day) if latest.seven_day is not None else "Not available"
+                self._analytics_total_value.setText("{} / {}".format(five_hour, seven_day))
+            else:
+                self._analytics_total_value.setText("—")
             self._analytics_total_samples.setText(str(len(filtered)))
             self._analytics_total_sessions.setText(str(latest.session_count if latest else 0))
             self._analytics_summary.setText(

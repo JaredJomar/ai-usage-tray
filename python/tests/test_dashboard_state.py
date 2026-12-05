@@ -8,6 +8,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QPoint, QRect, QSize, QTimer, Qt
+from PyQt6.QtGui import QPainter
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QCheckBox, QFrame, QLabel, QMessageBox, QProgressBar, QScrollArea, QToolButton
 
@@ -18,6 +19,8 @@ from dashboard import (
     DashboardTheme,
     DashboardWindow,
     ElidedLabel,
+    UsageHistoryChart,
+    _smooth_line_path,
     build_dashboard_state,
     calculate_popup_position,
     parse_dashboard_anchor,
@@ -285,6 +288,8 @@ class DashboardWidgetTests(unittest.TestCase):
         cost_button = self.window.findChild(QToolButton, "analyticsCost")
         self.assertTrue(cost_button.isEnabled())
         self.assertTrue(cost_button.isChecked())
+        self.assertTrue(self.window.findChild(QToolButton, "analytics90D").isChecked())
+        self.assertFalse(self.window.findChild(QToolButton, "analytics30D").isChecked())
         titles = [label.text() for label in self.window.findChildren(QLabel, "sectionTitle")]
         for expected in ("Balance", "Usage breakdown", "Local activity"):
             self.assertIn(expected, titles)
@@ -294,6 +299,65 @@ class DashboardWidgetTests(unittest.TestCase):
         self.assertIsNotNone(self.window.findChild(QLabel, "fiveRemainingValue"))
         self.assertIsNotNone(self.window.findChild(QLabel, "weeklyRemainingValue"))
         self.assertIsNotNone(self.window.findChild(QLabel, "creditsValue"))
+
+    def test_analytics_latest_value_keeps_available_quota_window(self):
+        now = datetime.now(timezone.utc)
+        usage = {
+            "five_hour": None,
+            "five_hour_reset": "",
+            "seven_day": 2,
+            "seven_day_reset": (now + timedelta(days=6)).isoformat(),
+        }
+        history = (
+            UsageSnapshot((now - timedelta(days=2)).isoformat(), 10, 1, None, 1),
+            UsageSnapshot((now - timedelta(days=1)).isoformat(), 20, 2, None, 1),
+            UsageSnapshot(now.isoformat(), None, 2, None, 1),
+        )
+
+        with patch("dashboard.read_usage_snapshots", return_value=history):
+            self.window._render(usage, LocalCodexSnapshot())
+        self.window._analytics_metric = "limits"
+        self.window._update_analytics()
+
+        self.assertEqual(self.window._analytics_total_value.text(), "Not available / 2%")
+        self.assertEqual(self.window._analytics_chart._series[0][1], [10, 20, None])
+
+    def test_analytics_chart_renders_separate_segments_across_missing_samples(self):
+        chart = UsageHistoryChart()
+        chart.resize(400, 220)
+        chart.set_data(
+            "Usage trend",
+            [("5-hour", [10, 20, None, 40, 50], "weekly_value")],
+            DashboardTheme.DARK_PALETTE,
+        )
+
+        class RecordingPainter:
+            RenderHint = QPainter.RenderHint
+
+            def __init__(self, widget):
+                self.drawn_paths = []
+
+            def __getattr__(self, _name):
+                return lambda *_args, **_kwargs: None
+
+            def font(self):
+                class Font:
+                    def setBold(self, _bold):
+                        pass
+
+                return Font()
+
+            def drawPath(self, path):
+                self.drawn_paths.append(path)
+
+        painter = RecordingPainter(chart)
+        with patch("dashboard.QPainter", return_value=painter), patch(
+            "dashboard._smooth_line_path", wraps=_smooth_line_path
+        ) as build_path:
+            chart.paintEvent(None)
+
+        self.assertEqual([len(call.args[0]) for call in build_path.call_args_list], [2, 2])
+        self.assertEqual(len(painter.drawn_paths), 2)
 
     def test_analytics_title_wraps_without_truncating(self):
         self.window.show()

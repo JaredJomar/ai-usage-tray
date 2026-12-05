@@ -175,10 +175,26 @@ jobs:
           }
           Write-Host "Installer path cleared."
 
+      - name: Resolve installer version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $versionPath = Join-Path $env:GITHUB_WORKSPACE 'VERSION'
+          $appVersion = (Get-Content -LiteralPath $versionPath -Raw).Trim()
+          if ($env:GITHUB_REF -match '^refs/tags/v(.+)$') {
+            $appVersion = $Matches[1]
+          }
+          if ($appVersion -notmatch '^\d+\.\d+\.\d+$') {
+            Write-Error "Invalid installer version: $appVersion"
+            exit 1
+          }
+          "APP_VERSION=$appVersion" >> $env:GITHUB_ENV
+          Write-Host "Installer version: $appVersion"
+
       - name: Compile Inno Setup installer
         shell: pwsh
         run: |
-          & "${{ steps.iscc.outputs.ISCC_PATH }}" "Installer/AIUsageTray.iss"
+          & "${{ steps.iscc.outputs.ISCC_PATH }}" "/DMyAppVersion=$env:APP_VERSION" "Installer/AIUsageTray.iss"
           if ($LASTEXITCODE -ne 0) {
             Write-Error "ISCC compilation failed with exit code $LASTEXITCODE"
             exit $LASTEXITCODE

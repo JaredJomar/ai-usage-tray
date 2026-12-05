@@ -89,6 +89,40 @@ def test_fetch_refreshes_legacy_cache_and_keeps_usage_when_detail_request_fails(
     assert usage["reset_credits_expires_at"] is None
 
 
+def test_fetch_accepts_weekly_primary_window_when_secondary_is_unavailable(monkeypatch, tmp_path):
+    auth_path = tmp_path / "auth.json"
+    auth_path.write_text(json.dumps({"tokens": {"access_token": "test-token"}}), encoding="utf-8")
+    cache = MemoryCache({
+        "five_hour": 86,
+        "five_hour_reset": "2026-12-05T14:00:00Z",
+        "seven_day": 100,
+        "seven_day_reset": "2026-12-09T00:00:00Z",
+    })
+    provider = CodexProvider(cache)
+    api_data = {
+        "plan_type": "prolite",
+        "rate_limit": {
+            "primary_window": {
+                "used_percent": 2,
+                "reset_at": 1797091483,
+                "limit_window_seconds": 604800,
+            },
+            "secondary_window": {},
+        },
+        "rate_limit_reset_credits": {"available_count": 2},
+    }
+
+    monkeypatch.setattr(codex_module, "get_codex_auth_path", lambda: auth_path)
+    monkeypatch.setattr(codex_module, "get_ca_bundle_path", lambda: "test-ca.pem")
+    monkeypatch.setattr(codex_module.requests, "get", lambda url, **kwargs: Response(200, api_data))
+
+    result = provider.fetch_result()
+
+    assert result.status == codex_module.STATUS_FRESH
+    assert result.usage["five_hour"] is None
+    assert result.usage["seven_day"] == 2
+
+
 def test_consume_reset_credit_posts_idempotent_request_with_optional_account_id(monkeypatch, tmp_path):
     auth_path = tmp_path / "auth.json"
     auth_path.write_text(
@@ -142,7 +176,7 @@ def test_consume_reset_credit_preserves_server_rejection(monkeypatch, tmp_path):
     assert result.detail == "API returned HTTP 403"
 
 
-def test_consume_reset_credit_does_not_assume_success_for_unknown_response(monkeypatch, tmp_path):
+def test_consume_reset_credit_accepts_http_success_without_outcome(monkeypatch, tmp_path):
     auth_path = tmp_path / "auth.json"
     auth_path.write_text(json.dumps({"tokens": {"access_token": "test-token"}}), encoding="utf-8")
     provider = CodexProvider(MemoryCache())
@@ -154,5 +188,5 @@ def test_consume_reset_credit_does_not_assume_success_for_unknown_response(monke
 
     result = provider.consume_reset_credit("request-1", "credit-1")
 
-    assert result.status == "api_error"
-    assert result.detail == "Unexpected API response"
+    assert result.status == "reset"
+    assert provider._cache.cleared_provider == "codex"
