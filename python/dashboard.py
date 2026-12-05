@@ -927,7 +927,7 @@ class DashboardWindow(QWidget):
         self._token_usage_records: tuple[TokenUsageRecord, ...] = ()
         self._rendered_result: Optional[FetchResult] = None
         self._period_days: Optional[int] = 7
-        self._analytics_days = 30
+        self._analytics_days = 90
         self._analytics_metric = "cost"
         self._init_ui()
         self._status_timer = QTimer(self)

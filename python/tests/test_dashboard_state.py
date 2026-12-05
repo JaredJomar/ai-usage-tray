@@ -288,6 +288,8 @@ class DashboardWidgetTests(unittest.TestCase):
         cost_button = self.window.findChild(QToolButton, "analyticsCost")
         self.assertTrue(cost_button.isEnabled())
         self.assertTrue(cost_button.isChecked())
+        self.assertTrue(self.window.findChild(QToolButton, "analytics90D").isChecked())
+        self.assertFalse(self.window.findChild(QToolButton, "analytics30D").isChecked())
         titles = [label.text() for label in self.window.findChildren(QLabel, "sectionTitle")]
         for expected in ("Balance", "Usage breakdown", "Local activity"):
             self.assertIn(expected, titles)
