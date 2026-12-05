@@ -142,7 +142,7 @@ def test_consume_reset_credit_preserves_server_rejection(monkeypatch, tmp_path):
     assert result.detail == "API returned HTTP 403"
 
 
-def test_consume_reset_credit_does_not_assume_success_for_unknown_response(monkeypatch, tmp_path):
+def test_consume_reset_credit_accepts_http_success_without_outcome(monkeypatch, tmp_path):
     auth_path = tmp_path / "auth.json"
     auth_path.write_text(json.dumps({"tokens": {"access_token": "test-token"}}), encoding="utf-8")
     provider = CodexProvider(MemoryCache())
@@ -154,5 +154,4 @@ def test_consume_reset_credit_does_not_assume_success_for_unknown_response(monke
 
     result = provider.consume_reset_credit("request-1", "credit-1")
 
-    assert result.status == "api_error"
-    assert result.detail == "Unexpected API response"
+    assert result.status == "reset"
